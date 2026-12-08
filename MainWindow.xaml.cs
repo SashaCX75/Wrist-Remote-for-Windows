@@ -1,6 +1,7 @@
 ﻿using Wrist_Remote_for_Windows.Bluetooth;
 using Wrist_Remote_for_Windows.Input;
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,15 +13,42 @@ namespace Wrist_Remote_for_Windows
     public partial class MainWindow : Window
     {
         private readonly BluetoothMouseServer _server;
+        private readonly ContextMenu _trayMenu;
+        private readonly TrayIcon _trayIcon;
         private MouseButtons _previousMouseButtons;
         private bool _isDarkTheme = true;
+        private bool _minimizeToTray;
+
+        // Пункты меню трея, которые меняются по ходу работы.
+        private readonly MenuItem _trayStartItem = new() { Header = "Start Bluetooth Server" };
+        private readonly MenuItem _trayStopItem = new() { Header = "Stop Bluetooth Server" };
+        private readonly MenuItem _trayMinimizeToTrayItem = new() { Header = "Minimize to Tray", IsCheckable = true };
 
         public MainWindow()
         {
             InitializeComponent();
 
+            _minimizeToTray = Properties.Settings.Default.MinimizeToTray;
+
+            // Меню нужно до ApplyTheme(): тема применяется и к нему.
+            _trayMenu = CreateTrayMenu();
+
             _isDarkTheme = Properties.Settings.Default.IsDarkTheme;
             ApplyTheme();
+
+            _trayIcon = new TrayIcon(
+                "Amazfit Mouse",
+                new Uri("pack://application:,,,/logo.png"),
+                _trayMenu);
+
+            _trayIcon.Click += (_, _) => ShowFromTray();
+
+            // Подсказка значка в трее повторяет статус из окна.
+            DependencyPropertyDescriptor
+                .FromProperty(TextBlock.TextProperty, typeof(TextBlock))
+                .AddValueChanged(StatusText, (_, _) => UpdateTrayText());
+
+            UpdateTrayText();
 
             _server = new BluetoothMouseServer();
 
@@ -96,18 +124,114 @@ namespace Wrist_Remote_for_Windows
 
         private void SaveWindowPosition()
         {
-            // Не сохраняем свёрнутое или развёрнутое окно.
+            double left = Left;
+            double top = Top;
+
+            // У свёрнутого окна (в том числе спрятанного в трей) обычное
+            // положение хранится в RestoreBounds.
             if (WindowState != WindowState.Normal)
-                return;
+            {
+                var bounds = RestoreBounds;
+
+                if (bounds.IsEmpty)
+                    return;
+
+                left = bounds.Left;
+                top = bounds.Top;
+            }
 
             var settings = Properties.Settings.Default;
 
-            settings.WindowLeft = Left;
-            settings.WindowTop = Top;
+            settings.WindowLeft = left;
+            settings.WindowTop = top;
             //settings.WindowWidth = Width;
             //settings.WindowHeight = Height;
 
             settings.Save();
+        }
+
+        private ContextMenu CreateTrayMenu()
+        {
+            var showItem = new MenuItem
+            {
+                Header = "Show Window",
+                FontWeight = FontWeights.SemiBold
+            };
+            showItem.Click += (_, _) => ShowFromTray();
+
+            _trayStartItem.Click += StartButton_Click;
+            _trayStopItem.Click += StopButton_Click;
+
+            _trayMinimizeToTrayItem.IsChecked = _minimizeToTray;
+            _trayMinimizeToTrayItem.Click += TrayMinimizeToTrayItem_Click;
+
+            var exitItem = new MenuItem { Header = "Exit" };
+            exitItem.Click += (_, _) => Close();
+
+            var menu = new ContextMenu
+            {
+                Style = (Style)FindResource("TrayMenuStyle")
+            };
+
+            menu.Items.Add(showItem);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(_trayStartItem);
+            menu.Items.Add(_trayStopItem);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(_trayMinimizeToTrayItem);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(exitItem);
+
+            // Start и Stop доступны так же, как одноимённые кнопки в окне.
+            menu.Opened += (_, _) =>
+            {
+                _trayStartItem.IsEnabled = StartButton.IsEnabled;
+                _trayStopItem.IsEnabled = StopButton.IsEnabled;
+            };
+
+            return menu;
+        }
+
+        private void UpdateTrayText()
+        {
+            _trayIcon.Text = $"Amazfit Mouse\n{StatusText.Text}";
+        }
+
+        private void TrayMinimizeToTrayItem_Click(object sender, RoutedEventArgs e)
+        {
+            // Галочка у IsCheckable-пункта уже переключилась сама.
+            _minimizeToTray = _trayMinimizeToTrayItem.IsChecked;
+
+            Properties.Settings.Default.MinimizeToTray = _minimizeToTray;
+            Properties.Settings.Default.Save();
+
+            // Уже свёрнутое окно сразу переносим туда, куда теперь нужно.
+            if (WindowState == WindowState.Minimized)
+            {
+                if (_minimizeToTray)
+                    Hide();
+                else
+                    Show();
+            }
+        }
+
+        protected override void OnStateChanged(EventArgs e)
+        {
+            base.OnStateChanged(e);
+
+            // Скрытое окно пропадает из панели задач, остаётся только значок в трее.
+            if (WindowState == WindowState.Minimized && _minimizeToTray)
+                Hide();
+        }
+
+        private void ShowFromTray()
+        {
+            Show();
+
+            if (WindowState == WindowState.Minimized)
+                WindowState = WindowState.Normal;
+
+            Activate();
         }
 
         private void ThemeButton_Click(object sender, RoutedEventArgs e)
@@ -129,13 +253,15 @@ namespace Wrist_Remote_for_Windows
                     : "Themes/LightTheme.xaml",
                 UriKind.Relative);
 
-            var theme = new ResourceDictionary
-            {
-                Source = themeUri
-            };
-
             Resources.MergedDictionaries.Clear();
-            Resources.MergedDictionaries.Add(theme);
+            Resources.MergedDictionaries.Add(
+                new ResourceDictionary { Source = themeUri });
+
+            // Меню трея не входит в дерево окна и не видит его ресурсы,
+            // поэтому тема подключается к нему отдельно.
+            _trayMenu.Resources.MergedDictionaries.Clear();
+            _trayMenu.Resources.MergedDictionaries.Add(
+                new ResourceDictionary { Source = themeUri });
 
             ThemeSunIcon.Visibility = _isDarkTheme
                 ? Visibility.Visible
@@ -617,9 +743,16 @@ namespace Wrist_Remote_for_Windows
             }
         }
 
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            // Сохраняем до закрытия: после него RestoreBounds уже пустые.
+            SaveWindowPosition();
+            base.OnClosing(e);
+        }
+
         protected override void OnClosed(EventArgs e)
         {
-            SaveWindowPosition();
+            _trayIcon.Dispose();
             _server.Dispose();
             base.OnClosed(e);
         }

@@ -50,7 +50,9 @@ The app checks all four conditions at startup and shows the result in its window
 3. Open the app on the watch. Once it connects, the status changes to `Watch connected`.
 4. To stop receiving commands, click **Stop Bluetooth Server**.
 
-The app remembers its window position and theme (dark or light).
+While the app is running, its icon stays in the system tray; hovering over it shows the current status. Click the icon to bring the window up. Right-click it for a menu: show the window, start or stop the Bluetooth server, **Minimize to Tray** and **Exit**. With **Minimize to Tray** checked, a minimized window is hidden from the taskbar and stays only in the tray.
+
+The app remembers its window position, theme (dark or light) and where to minimize.
 
 ### Limitations
 
@@ -120,7 +122,9 @@ dotnet run --project "Wrist Remote for Windows.csproj"
 3. Откройте приложение на часах. После подключения статус сменится на `Watch connected`.
 4. Чтобы прекратить приём команд, нажмите **Stop Bluetooth Server**.
 
-Программа запоминает положение окна и тему оформления (тёмная или светлая).
+Пока программа работает, её значок находится в трее, а при наведении на него видно текущий статус. Щелчок по значку открывает окно. Правый щелчок открывает меню: показать окно, запустить или остановить Bluetooth-сервер, **Minimize to Tray** и **Exit**. Если галочка **Minimize to Tray** стоит, свёрнутое окно пропадает из панели задач и остаётся только в трее.
+
+Программа запоминает положение окна, тему оформления (тёмная или светлая) и то, куда сворачиваться.
 
 ### Ограничения
 

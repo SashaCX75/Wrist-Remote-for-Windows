@@ -47,7 +47,8 @@ In both cases the watch app must also be updated to send the new bytes.
 ## UI, themes, settings
 
 - Themes: `Themes/DarkTheme.xaml` and `Themes/LightTheme.xaml` are swapped into `MainWindow.Resources.MergedDictionaries` at runtime by `ApplyTheme()`. XAML references brushes via `DynamicResource`, so any new brush key must be added to **both** theme files.
-- User settings (`IsDarkTheme`, `WindowLeft`, `WindowTop`) live in `Properties/Settings.settings`, with generated `Properties/Settings.Designer.cs` and defaults mirrored in `App.config`. When adding a setting by hand, keep all three in sync.
+- Tray: the icon is always visible while the app runs; its tooltip mirrors `StatusText`. Its right-click menu (built in `CreateTrayMenu()`, styled by `TrayMenuStyle` in `MainWindow.xaml`) has Show / Start / Stop / Minimize to Tray / Exit; Start and Stop copy `IsEnabled` from the window buttons when the menu opens. The `MinimizeToTray` check decides what minimizing does: with it on, `OnStateChanged` hides the window so only the tray icon remains. `TrayIcon.cs` wraps WinForms `NotifyIcon` (the only reason for `UseWindowsForms`; the csproj removes the WinForms/`System.Drawing` global usings because they clash with WPF names and `Input.MouseButtons`, so refer to them through aliases). The menu is outside the window's tree, so `ApplyTheme()` merges the theme into it separately.
+- User settings (`IsDarkTheme`, `WindowLeft`, `WindowTop`, `MinimizeToTray`) live in `Properties/Settings.settings`, with generated `Properties/Settings.Designer.cs` and defaults mirrored in `App.config`. When adding a setting by hand, keep all three in sync.
 
 ## Conventions
 

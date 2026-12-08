@@ -78,6 +78,115 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+
+        <!-- Меню значка в трее (само меню собирается в коде) -->
+        <Style x:Key="TrayMenuStyle" TargetType="{x:Type ContextMenu}">
+            <Setter Property="Background"
+                Value="{DynamicResource WindowBackgroundBrush}"/>
+            <Setter Property="Foreground"
+                Value="{DynamicResource WindowForegroundBrush}"/>
+            <Setter Property="BorderBrush"
+                Value="{DynamicResource ButtonBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="0,4"/>
+            <Setter Property="FontSize" Value="13"/>
+
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ContextMenu}">
+                        <Border
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}"
+                            CornerRadius="4"
+                            SnapsToDevicePixels="True">
+                            <StackPanel
+                                IsItemsHost="True"
+                                KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+
+            <Style.Resources>
+
+                <!-- Пункт меню: слева место под галочку -->
+                <Style TargetType="{x:Type MenuItem}">
+                    <Setter Property="Foreground"
+                        Value="{DynamicResource WindowForegroundBrush}"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="{x:Type MenuItem}">
+                                <Border x:Name="ItemBorder"
+                                    Background="Transparent"
+                                    CornerRadius="3"
+                                    Margin="4,0"
+                                    Padding="0,6,24,6"
+                                    MinWidth="180">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <Path x:Name="CheckMark"
+                                            Data="M 0,4 L 3.5,7.5 L 10,1"
+                                            Stroke="{TemplateBinding Foreground}"
+                                            StrokeThickness="1.6"
+                                            StrokeStartLineCap="Round"
+                                            StrokeEndLineCap="Round"
+                                            StrokeLineJoin="Round"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            Visibility="Collapsed"/>
+
+                                        <ContentPresenter
+                                            Grid.Column="1"
+                                            ContentSource="Header"
+                                            RecognizesAccessKey="True"
+                                            VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter TargetName="CheckMark"
+                                            Property="Visibility"
+                                            Value="Visible"/>
+                                    </Trigger>
+                                    <Trigger Property="IsHighlighted" Value="True">
+                                        <Setter TargetName="ItemBorder"
+                                            Property="Background"
+                                            Value="{DynamicResource ButtonHoverBrush}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsEnabled" Value="False">
+                                        <Setter Property="Foreground"
+                                            Value="{DynamicResource DisabledButtonForegroundBrush}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+
+                <!-- Разделитель: меню само назначает ему стиль по этому ключу -->
+                <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}"
+                       TargetType="{x:Type Separator}">
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="{x:Type Separator}">
+                                <Border Height="1"
+                                    Margin="8,4"
+                                    Background="{DynamicResource ButtonBorderBrush}"/>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+
+            </Style.Resources>
+        </Style>
     </Window.Resources>
 
 
