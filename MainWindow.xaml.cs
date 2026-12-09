@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Threading.Tasks;
+using Windows.Devices.Bluetooth;
 
 namespace Wrist_Remote_for_Windows
 {
@@ -61,6 +62,7 @@ namespace Wrist_Remote_for_Windows
             _server.CommandReceived += Server_CommandReceived;
 
             _server.BluetoothStateChanged += Server_BluetoothStateChanged;
+            _server.AdvertisingStopped += Server_AdvertisingStopped;
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -331,12 +333,17 @@ namespace Wrist_Remote_for_Windows
                 StatusText.Text = "Starting BLE server...";
                 StatusText.Foreground = Brushes.Goldenrod;
 
+                // Запуск ждёт ответа Windows о рекламе (до нескольких секунд):
+                // не даём запустить сервер второй раз за это время.
+                StartButton.IsEnabled = false;
+
                 await _server.StartAsync();
             }
             catch (Exception ex)
             {
                 StatusText.Text = $"Error: {ex.Message}";
                 StatusText.Foreground = Brushes.Red;
+                StartButton.IsEnabled = true;
             }
         }
 
@@ -356,10 +363,35 @@ namespace Wrist_Remote_for_Windows
         {
             Dispatcher.Invoke(() =>
             {
-                StatusText.Text = "BLE server running";
-                StatusText.Foreground = Brushes.LimeGreen;
+                if (_server.IsAdvertisementIncomplete)
+                {
+                    StatusText.Text = "BLE server running, but advertising is incomplete";
+                    StatusText.Foreground = Brushes.Goldenrod;
+                }
+                else
+                {
+                    StatusText.Text = "BLE server running";
+                    StatusText.Foreground = Brushes.LimeGreen;
+                }
+
                 StartButton.IsEnabled = false;
                 StopButton.IsEnabled = true;
+            });
+        }
+
+
+        private void Server_AdvertisingStopped(
+            object? sender,
+            BluetoothError error)
+        {
+            // Сервер уже остановлен (Server_Stopped отработал),
+            // уточняем причину в статусе.
+            Dispatcher.Invoke(() =>
+            {
+                StatusText.Text = error == BluetoothError.Success
+                    ? "Windows stopped BLE advertising"
+                    : $"Windows stopped BLE advertising: {error}";
+                StatusText.Foreground = Brushes.Red;
             });
         }
 
@@ -427,11 +459,16 @@ namespace Wrist_Remote_for_Windows
                         StatusText.Text = BluetoothCheckResultHelper.GetMessage(result);
                         StatusText.Foreground = Brushes.Red;
 
+                        // Без радио сервер к этому моменту уже остановлен.
                         StartButton.IsEnabled = false;
-                        StopButton.IsEnabled = true;
+                        StopButton.IsEnabled = _server.IsRunning;
 
                         return;
                     }
+
+                    // Сервер работает — статус и кнопки уже верные.
+                    if (_server.IsRunning)
+                        return;
 
                     StatusText.Text = "Bluetooth ready";
                     StatusText.Foreground = Brushes.Goldenrod;
