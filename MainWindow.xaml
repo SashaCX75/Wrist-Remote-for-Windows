@@ -131,6 +131,7 @@
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
         <!-- Заголовок и кнопка темы -->
@@ -256,6 +257,16 @@
             Margin="0,10,0,0"
             IsEnabled="False"
             Click="StopButton_Click"/>
+
+        <!-- Версия программы (текст задаётся в коде из сборки).
+             Отрицательный отступ снизу прячет её в нижнее поле окна. -->
+        <TextBlock
+            x:Name="VersionText"
+            Grid.Row="4"
+            HorizontalAlignment="Right"
+            FontSize="11"
+            Foreground="{DynamicResource DisabledButtonForegroundBrush}"
+            Margin="0,8,0,-12"/>
 
     </Grid>
 </Window>

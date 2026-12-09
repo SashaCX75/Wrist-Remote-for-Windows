@@ -52,9 +52,11 @@ If **Start Bluetooth Server** fails with `Unable to start Bluetooth advertising`
 3. Open the app on the watch. Once it connects, the status changes to `Watch connected`.
 4. To stop receiving commands, click **Stop Bluetooth Server**.
 
-While the app is running, its icon stays in the system tray; hovering over it shows the current status. Click the icon to bring the window up. Right-click it for a menu: show the window, start or stop the Bluetooth server, **Minimize to Tray**, **Bluetooth Info...** and **Exit**. With **Minimize to Tray** checked (the default), a minimized window is hidden from the taskbar and stays only in the tray; uncheck it to minimize to the taskbar instead.
+While the app is running, its icon stays in the system tray; hovering over it shows the current status. Click the icon to bring the window up. Right-click it for a menu: show the window, start or stop the Bluetooth server, **Minimize to Tray**, **Bluetooth Info...**, **Check for Updates** and **Exit**. With **Minimize to Tray** checked (the default), a minimized window is hidden from the taskbar and stays only in the tray; uncheck it to minimize to the taskbar instead.
 
 The app remembers its window position, theme (dark or light) and where to minimize.
+
+Shortly after it starts, and then once a day, the app checks [GitHub releases](https://github.com/SashaCX75/Wrist-Remote-for-Windows/releases) for a newer version. If there is one, a small window offers to download it, the tray icon tooltip mentions it, and the tray menu shows **Download vX.Y.Z...**, which opens the release page. You can also check manually with **Check for Updates**: the result is shown in the same window. The app only asks GitHub for the latest release and sends nothing about you or your PC; GitHub sees your IP address, as with any website.
 
 ### Limitations
 
@@ -126,9 +128,11 @@ dotnet run --project "Wrist Remote for Windows.csproj"
 3. Откройте приложение на часах. После подключения статус сменится на `Watch connected`.
 4. Чтобы прекратить приём команд, нажмите **Stop Bluetooth Server**.
 
-Пока программа работает, её значок находится в трее, а при наведении на него видно текущий статус. Щелчок по значку открывает окно. Правый щелчок открывает меню: показать окно, запустить или остановить Bluetooth-сервер, **Minimize to Tray**, **Bluetooth Info...** и **Exit**. Если галочка **Minimize to Tray** стоит (так по умолчанию), свёрнутое окно пропадает из панели задач и остаётся только в трее; без неё окно сворачивается в панель задач.
+Пока программа работает, её значок находится в трее, а при наведении на него видно текущий статус. Щелчок по значку открывает окно. Правый щелчок открывает меню: показать окно, запустить или остановить Bluetooth-сервер, **Minimize to Tray**, **Bluetooth Info...**, **Check for Updates** и **Exit**. Если галочка **Minimize to Tray** стоит (так по умолчанию), свёрнутое окно пропадает из панели задач и остаётся только в трее; без неё окно сворачивается в панель задач.
 
 Программа запоминает положение окна, тему оформления (тёмная или светлая) и то, куда сворачиваться.
+
+Вскоре после запуска, а дальше раз в сутки программа проверяет, нет ли новой версии в [релизах на GitHub](https://github.com/SashaCX75/Wrist-Remote-for-Windows/releases). Если есть, открывается небольшое окно с предложением скачать её, об этом пишется в подсказке значка, а в меню значка в трее появляется пункт **Download vX.Y.Z...**, который открывает страницу релиза. Проверить вручную можно пунктом **Check for Updates**: результат покажется в том же окне. Программа только запрашивает у GitHub последний релиз и ничего не отправляет о вас или компьютере; GitHub, как и любой сайт, видит ваш IP-адрес.
 
 ### Ограничения
 

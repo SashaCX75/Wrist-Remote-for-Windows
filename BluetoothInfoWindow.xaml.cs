@@ -10,7 +10,7 @@ namespace Wrist_Remote_for_Windows
     /// Окно со сведениями о Bluetooth-адаптере и кнопкой «Copy»,
     /// чтобы пользователь мог прислать их, если сервер не работает.
     /// </summary>
-    public partial class BluetoothInfoWindow : Window
+    public partial class BluetoothInfoWindow : ChildWindow
     {
         private readonly BluetoothMouseServer _server;
 

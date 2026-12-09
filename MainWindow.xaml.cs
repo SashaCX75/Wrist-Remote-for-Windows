@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Threading.Tasks;
+using System.Windows.Threading;
 using Windows.Devices.Bluetooth;
 
 namespace Wrist_Remote_for_Windows
@@ -20,17 +21,28 @@ namespace Wrist_Remote_for_Windows
         private bool _isDarkTheme = true;
         private bool _minimizeToTray;
         private BluetoothInfoWindow? _bluetoothInfoWindow;
+        private UpdateWindow? _updateWindow;
+
+        // Проверка обновлений: первая вскоре после запуска, дальше раз в сутки.
+        private static readonly TimeSpan FirstUpdateCheckDelay = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromHours(24);
+
+        private readonly DispatcherTimer _updateTimer = new();
+        private UpdateCheckResult? _availableUpdate;
 
         // Пункты меню трея, которые меняются по ходу работы.
         private readonly MenuItem _trayStartItem = new() { Header = "Start Bluetooth Server" };
         private readonly MenuItem _trayStopItem = new() { Header = "Stop Bluetooth Server" };
         private readonly MenuItem _trayMinimizeToTrayItem = new() { Header = "Minimize to Tray", IsCheckable = true };
+        private readonly MenuItem _trayUpdateItem = new() { Header = "Check for Updates" };
 
         public MainWindow()
         {
             InitializeComponent();
 
             _minimizeToTray = Properties.Settings.Default.MinimizeToTray;
+
+            VersionText.Text = $"v{UpdateChecker.CurrentVersion.ToString(3)}";
 
             // Меню нужно до ApplyTheme(): тема применяется и к нему.
             _trayMenu = CreateTrayMenu();
@@ -64,6 +76,8 @@ namespace Wrist_Remote_for_Windows
 
             _server.BluetoothStateChanged += Server_BluetoothStateChanged;
             _server.AdvertisingStopped += Server_AdvertisingStopped;
+
+            StartUpdateChecks();
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -171,6 +185,8 @@ namespace Wrist_Remote_for_Windows
             var infoItem = new MenuItem { Header = "Bluetooth Info..." };
             infoItem.Click += (_, _) => ShowBluetoothInfo();
 
+            _trayUpdateItem.Click += TrayUpdateItem_Click;
+
             var exitItem = new MenuItem { Header = "Exit" };
             exitItem.Click += (_, _) => Close();
 
@@ -186,6 +202,7 @@ namespace Wrist_Remote_for_Windows
             menu.Items.Add(new Separator());
             menu.Items.Add(_trayMinimizeToTrayItem);
             menu.Items.Add(infoItem);
+            menu.Items.Add(_trayUpdateItem);
             menu.Items.Add(new Separator());
             menu.Items.Add(exitItem);
 
@@ -201,7 +218,12 @@ namespace Wrist_Remote_for_Windows
 
         private void UpdateTrayText()
         {
-            _trayIcon.Text = $"Amazfit Mouse\n{StatusText.Text}";
+            var text = "Amazfit Mouse";
+
+            if (_availableUpdate?.LatestVersion is { } version)
+                text += $"\nUpdate available: v{version.ToString(3)}";
+
+            _trayIcon.Text = $"{text}\n{StatusText.Text}";
         }
 
         private void TrayMinimizeToTrayItem_Click(object sender, RoutedEventArgs e)
@@ -231,23 +253,121 @@ namespace Wrist_Remote_for_Windows
                 Hide();
         }
 
+        private void StartUpdateChecks()
+        {
+            _updateTimer.Interval = FirstUpdateCheckDelay;
+
+            _updateTimer.Tick += async (_, _) =>
+            {
+                _updateTimer.Interval = UpdateCheckInterval;
+                await CheckForUpdatesAutomaticallyAsync();
+            };
+
+            _updateTimer.Start();
+        }
+
+        // Проверяет обновления и запоминает найденную версию: пункт меню
+        // и подсказка значка показывают её до конца работы программы.
+        private async Task<UpdateCheckResult> CheckForUpdatesAsync()
+        {
+            var result = await UpdateChecker.CheckAsync();
+
+            if (result.Status == UpdateCheckStatus.UpdateAvailable)
+            {
+                _availableUpdate = result;
+
+                _trayUpdateItem.Header = $"Download v{result.LatestVersion!.ToString(3)}...";
+                _trayUpdateItem.FontWeight = FontWeights.SemiBold;
+
+                UpdateTrayText();
+            }
+
+            return result;
+        }
+
+        // Автоматическая проверка молчит, если обновления нет или GitHub
+        // недоступен. О новой версии сообщает тем же окном, что и ручная,
+        // причём об одной и той же версии — один раз за запуск.
+        // Окно не забирает фокус, чтобы не мешать тому, что пользователь
+        // сейчас печатает.
+        private async Task CheckForUpdatesAutomaticallyAsync()
+        {
+            var knownVersion = _availableUpdate?.LatestVersion;
+
+            var result = await CheckForUpdatesAsync();
+
+            if (result.Status != UpdateCheckStatus.UpdateAvailable ||
+                result.LatestVersion == knownVersion)
+            {
+                return;
+            }
+
+            var window = _updateWindow ?? OpenUpdateWindow(activate: false);
+            window.ShowResult(result);
+        }
+
+        private async void TrayUpdateItem_Click(object sender, RoutedEventArgs e)
+        {
+            // Обновление уже найдено — пункт ведёт на страницу загрузки.
+            if (_availableUpdate?.ReleaseUrl is { } url)
+            {
+                UpdateChecker.OpenReleasePage(url);
+                return;
+            }
+
+            // Окно уже открыто: проверка идёт или результат на экране.
+            if (_updateWindow != null)
+            {
+                ActivateChildWindow(_updateWindow);
+                return;
+            }
+
+            var window = OpenUpdateWindow(activate: true);
+
+            var result = await CheckForUpdatesAsync();
+
+            // Окно могли закрыть, пока шла проверка.
+            if (_updateWindow == window)
+                window.ShowResult(result);
+        }
+
+        // Результат проверки показываем в окне программы, а не уведомлением
+        // Windows: уведомления могут быть выключены или скрыты режимом
+        // «Не беспокоить».
+        private UpdateWindow OpenUpdateWindow(bool activate)
+        {
+            var window = new UpdateWindow();
+            window.Closed += (_, _) => _updateWindow = null;
+
+            _updateWindow = window;
+            ShowChildWindow(window, activate);
+
+            return window;
+        }
+
         private void ShowBluetoothInfo()
         {
-            // Окно уже открыто — выводим его вперёд.
             if (_bluetoothInfoWindow != null)
             {
-                if (_bluetoothInfoWindow.WindowState == WindowState.Minimized)
-                    _bluetoothInfoWindow.WindowState = WindowState.Normal;
-
-                _bluetoothInfoWindow.Activate();
+                ActivateChildWindow(_bluetoothInfoWindow);
                 return;
             }
 
             var window = new BluetoothInfoWindow(_server);
+            window.Closed += (_, _) => _bluetoothInfoWindow = null;
+
+            _bluetoothInfoWindow = window;
+            ShowChildWindow(window);
+        }
+
+        // Показывает дочернее окно в текущей теме: поверх главного окна,
+        // если оно на экране, а если спрятано в трей — посреди экрана.
+        // activate = false — для окон, которые программа открывает сама:
+        // они не забирают фокус, но всё равно появляются поверх других окон.
+        private void ShowChildWindow(ChildWindow window, bool activate = true)
+        {
             ApplyThemeTo(window);
 
-            // Главное окно на экране — открываемся поверх него,
-            // спрятано в трей — посреди экрана.
             if (IsVisible && WindowState == WindowState.Normal)
             {
                 window.Owner = this;
@@ -258,10 +378,27 @@ namespace Wrist_Remote_for_Windows
                 window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             }
 
-            window.Closed += (_, _) => _bluetoothInfoWindow = null;
+            window.ShowActivated = activate;
 
-            _bluetoothInfoWindow = window;
+            if (!activate)
+            {
+                // Неактивное окно Windows ставит под активное окно другой
+                // программы. Ненадолго делаем его «поверх всех»: после снятия
+                // флага оно остаётся над обычными окнами, а фокус не забирает.
+                window.Topmost = true;
+                window.ContentRendered += (_, _) => window.Topmost = false;
+            }
+
             window.Show();
+        }
+
+        // Уже открытое дочернее окно выводим вперёд.
+        private static void ActivateChildWindow(Window window)
+        {
+            if (window.WindowState == WindowState.Minimized)
+                window.WindowState = WindowState.Normal;
+
+            window.Activate();
         }
 
         private void ShowFromTray()
@@ -289,12 +426,15 @@ namespace Wrist_Remote_for_Windows
         {
             ApplyThemeTo(this);
 
-            // Меню трея и окно сведений не входят в дерево этого окна
+            // Меню трея и дочерние окна не входят в дерево этого окна
             // и не видят его ресурсы, поэтому тема подключается к ним отдельно.
             ApplyThemeTo(_trayMenu);
 
-            if (_bluetoothInfoWindow != null)
-                ApplyThemeTo(_bluetoothInfoWindow);
+            foreach (Window window in Application.Current.Windows)
+            {
+                if (window != this)
+                    ApplyThemeTo(window);
+            }
 
             ThemeSunIcon.Visibility = _isDarkTheme
                 ? Visibility.Visible
@@ -833,9 +973,15 @@ namespace Wrist_Remote_for_Windows
 
         protected override void OnClosed(EventArgs e)
         {
-            // Окно сведений без владельца само не закроется
-            // и не даст программе завершиться.
-            _bluetoothInfoWindow?.Close();
+            _updateTimer.Stop();
+
+            // Дочерние окна без владельца сами не закроются
+            // и не дадут программе завершиться.
+            foreach (var window in Application.Current.Windows.OfType<Window>().ToList())
+            {
+                if (window != this)
+                    window.Close();
+            }
 
             _trayIcon.Dispose();
             _server.Dispose();
