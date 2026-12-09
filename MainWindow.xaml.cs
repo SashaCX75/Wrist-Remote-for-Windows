@@ -51,7 +51,7 @@ namespace Wrist_Remote_for_Windows
             ApplyTheme();
 
             _trayIcon = new TrayIcon(
-                "Amazfit Mouse",
+                "Wrist Remote",
                 new Uri("pack://application:,,,/logo.png"),
                 _trayMenu);
 
@@ -219,7 +219,7 @@ namespace Wrist_Remote_for_Windows
 
         private void UpdateTrayText()
         {
-            var text = "Amazfit Mouse";
+            var text = "Wrist Remote";
 
             if (_availableUpdate?.LatestVersion is { } version)
                 text += $"\nUpdate available: v{version.ToString(3)}";

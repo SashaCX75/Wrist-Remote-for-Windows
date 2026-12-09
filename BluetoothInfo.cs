@@ -31,7 +31,7 @@ public static class BluetoothInfo
 
         var version = Assembly.GetExecutingAssembly().GetName().Version;
 
-        report.AppendLine($"Amazfit Mouse {version?.ToString(3)}");
+        report.AppendLine($"Wrist Remote {version?.ToString(3)}");
         report.AppendLine(
             $"Windows {Environment.OSVersion.Version}, " +
             $"{RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}");

@@ -11,6 +11,9 @@
          на GitHub должен быть v<Version>, иначе проверка обновлений
          будет считать сборку устаревшей. -->
     <Version>1.0.0</Version>
+    <!-- Иконка exe-файла (Проводник, ярлыки, панель задач). Сделана из
+         logo.png в размерах 16–256 px; окно и трей берут logo.png. -->
+    <ApplicationIcon>logo.ico</ApplicationIcon>
     <!-- WinForms нужен только для NotifyIcon (значок в трее). -->
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>

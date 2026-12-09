@@ -163,7 +163,7 @@ public static class UpdateChecker
 
         // GitHub API отклоняет запросы без User-Agent.
         client.DefaultRequestHeaders.UserAgent.Add(
-            new ProductInfoHeaderValue("AmazfitMouse", CurrentVersion.ToString(3)));
+            new ProductInfoHeaderValue("WristRemote", CurrentVersion.ToString(3)));
 
         client.DefaultRequestHeaders.Accept.Add(
             new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
