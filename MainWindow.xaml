@@ -13,72 +13,7 @@
 
 
     <Window.Resources>
-        <Style x:Key="ThemeButtonStyle" TargetType="{x:Type Button}">
-            <Setter Property="Background"
-                Value="{DynamicResource ButtonBackgroundBrush}"/>
-            <Setter Property="Foreground"
-                Value="{DynamicResource ButtonForegroundBrush}"/>
-            <Setter Property="BorderBrush"
-                Value="{DynamicResource ButtonBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="8,4"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type Button}">
-                        <Border x:Name="ButtonBorder"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="3"
-                            SnapsToDevicePixels="True">
-
-                            <ContentPresenter
-                            Margin="{TemplateBinding Padding}"
-                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                            RecognizesAccessKey="True"
-                            SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
-                        </Border>
-
-                        <ControlTemplate.Triggers>
-
-                            <!-- Наведение курсора -->
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonBorder"
-                                    Property="Background"
-                                    Value="{DynamicResource ButtonHoverBrush}"/>
-                            </Trigger>
-
-                            <!-- Нажатие -->
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="ButtonBorder"
-                                    Property="Background"
-                                    Value="{DynamicResource ButtonPressedBrush}"/>
-                            </Trigger>
-
-                            <!-- Неактивная кнопка -->
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="ButtonBorder"
-                                    Property="Background"
-                                    Value="{DynamicResource DisabledButtonBackgroundBrush}"/>
-                                <Setter TargetName="ButtonBorder"
-                                    Property="BorderBrush"
-                                    Value="{DynamicResource DisabledButtonBorderBrush}"/>
-                                <Setter Property="Foreground"
-                                    Value="{DynamicResource DisabledButtonForegroundBrush}"/>
-                                <Setter Property="Cursor" Value="Arrow"/>
-                                <Setter Property="Opacity" Value="1"/>
-                            </Trigger>
-
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
+        <!-- ThemeButtonStyle лежит в App.xaml: им пользуются оба окна -->
 
         <!-- Меню значка в трее (само меню собирается в коде) -->
         <Style x:Key="TrayMenuStyle" TargetType="{x:Type ContextMenu}">
@@ -291,11 +226,14 @@
 
         </Grid>
 
+        <!-- Длинные сообщения (ошибки) переносятся на новые строки,
+             а окно (SizeToContent="Height") растёт по высоте -->
         <TextBlock
             x:Name="StatusText"
             Grid.Row="1"
             Text="Stopped"
             FontSize="16"
+            TextWrapping="Wrap"
             Margin="0,0,0,5"/>
 
         <Button

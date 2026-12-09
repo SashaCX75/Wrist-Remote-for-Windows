@@ -37,6 +37,8 @@ The app checks all four conditions at startup and shows the result in its window
 | `Bluetooth Low Energy is not supported.` | The adapter doesn't support BLE |
 | `Bluetooth adapter does not support BLE Peripheral mode.` | The adapter doesn't support the Peripheral role, so the app can't work with it |
 
+If **Start Bluetooth Server** fails with `Unable to start Bluetooth advertising`, Windows refused to advertise even though the adapter reports Peripheral support. This usually comes down to the adapter or its driver. To report the problem, open **Bluetooth Info...** from the tray icon menu and click **Copy**: it copies the adapter model, driver version, supported modes and the last advertising result.
+
 ### System requirements
 
 - Windows 10 version 2004 (build 19041) or later, or Windows 11.
@@ -50,7 +52,7 @@ The app checks all four conditions at startup and shows the result in its window
 3. Open the app on the watch. Once it connects, the status changes to `Watch connected`.
 4. To stop receiving commands, click **Stop Bluetooth Server**.
 
-While the app is running, its icon stays in the system tray; hovering over it shows the current status. Click the icon to bring the window up. Right-click it for a menu: show the window, start or stop the Bluetooth server, **Minimize to Tray** and **Exit**. With **Minimize to Tray** checked, a minimized window is hidden from the taskbar and stays only in the tray.
+While the app is running, its icon stays in the system tray; hovering over it shows the current status. Click the icon to bring the window up. Right-click it for a menu: show the window, start or stop the Bluetooth server, **Minimize to Tray**, **Bluetooth Info...** and **Exit**. With **Minimize to Tray** checked (the default), a minimized window is hidden from the taskbar and stays only in the tray; uncheck it to minimize to the taskbar instead.
 
 The app remembers its window position, theme (dark or light) and where to minimize.
 
@@ -109,6 +111,8 @@ dotnet run --project "Wrist Remote for Windows.csproj"
 | `Bluetooth Low Energy is not supported.` | Адаптер не поддерживает BLE |
 | `Bluetooth adapter does not support BLE Peripheral mode.` | Адаптер не поддерживает режим Peripheral, с ним программа работать не будет |
 
+Если при нажатии **Start Bluetooth Server** появляется ошибка `Unable to start Bluetooth advertising`, Windows отказалась запускать рекламу, хотя адаптер заявляет поддержку режима Peripheral. Обычно дело в адаптере или его драйвере. Чтобы сообщить о проблеме, откройте **Bluetooth Info...** в меню значка в трее и нажмите **Copy**: скопируются модель адаптера, версия драйвера, поддерживаемые режимы и результат последнего запуска рекламы.
+
 ### Системные требования
 
 - Windows 10 версии 2004 (сборка 19041) или новее, либо Windows 11.
@@ -122,7 +126,7 @@ dotnet run --project "Wrist Remote for Windows.csproj"
 3. Откройте приложение на часах. После подключения статус сменится на `Watch connected`.
 4. Чтобы прекратить приём команд, нажмите **Stop Bluetooth Server**.
 
-Пока программа работает, её значок находится в трее, а при наведении на него видно текущий статус. Щелчок по значку открывает окно. Правый щелчок открывает меню: показать окно, запустить или остановить Bluetooth-сервер, **Minimize to Tray** и **Exit**. Если галочка **Minimize to Tray** стоит, свёрнутое окно пропадает из панели задач и остаётся только в трее.
+Пока программа работает, её значок находится в трее, а при наведении на него видно текущий статус. Щелчок по значку открывает окно. Правый щелчок открывает меню: показать окно, запустить или остановить Bluetooth-сервер, **Minimize to Tray**, **Bluetooth Info...** и **Exit**. Если галочка **Minimize to Tray** стоит (так по умолчанию), свёрнутое окно пропадает из панели задач и остаётся только в трее; без неё окно сворачивается в панель задач.
 
 Программа запоминает положение окна, тему оформления (тёмная или светлая) и то, куда сворачиваться.
 

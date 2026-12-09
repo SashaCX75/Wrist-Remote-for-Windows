@@ -40,6 +40,11 @@ public sealed class BluetoothMouseServer : IDisposable
     // поэтому часы могут не найти компьютер.
     public bool IsAdvertisementIncomplete { get; private set; }
 
+    // Чем закончился последний запуск рекламы или почему она прекратилась
+    // (для сведений об адаптере). null — реклама ещё не запускалась.
+    public GattServiceProviderAdvertisementStatus? LastAdvertisementStatus { get; private set; }
+    public BluetoothError LastAdvertisementError { get; private set; }
+
     public bool IsClientConnected { get; private set; }
 
     public event EventHandler? Started;
@@ -204,6 +209,9 @@ public sealed class BluetoothMouseServer : IDisposable
         var (status, error) =
             await StartAdvertisingAsync(advertisingParameters);
 
+        LastAdvertisementStatus = status;
+        LastAdvertisementError = error;
+
         switch (status)
         {
             case GattServiceProviderAdvertisementStatus.Started:
@@ -330,6 +338,9 @@ public sealed class BluetoothMouseServer : IDisposable
             {
                 return;
             }
+
+            LastAdvertisementStatus = args.Status;
+            LastAdvertisementError = args.Error;
 
             Stop();
 

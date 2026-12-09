@@ -19,6 +19,7 @@ namespace Wrist_Remote_for_Windows
         private MouseButtons _previousMouseButtons;
         private bool _isDarkTheme = true;
         private bool _minimizeToTray;
+        private BluetoothInfoWindow? _bluetoothInfoWindow;
 
         // Пункты меню трея, которые меняются по ходу работы.
         private readonly MenuItem _trayStartItem = new() { Header = "Start Bluetooth Server" };
@@ -167,6 +168,9 @@ namespace Wrist_Remote_for_Windows
             _trayMinimizeToTrayItem.IsChecked = _minimizeToTray;
             _trayMinimizeToTrayItem.Click += TrayMinimizeToTrayItem_Click;
 
+            var infoItem = new MenuItem { Header = "Bluetooth Info..." };
+            infoItem.Click += (_, _) => ShowBluetoothInfo();
+
             var exitItem = new MenuItem { Header = "Exit" };
             exitItem.Click += (_, _) => Close();
 
@@ -181,6 +185,7 @@ namespace Wrist_Remote_for_Windows
             menu.Items.Add(_trayStopItem);
             menu.Items.Add(new Separator());
             menu.Items.Add(_trayMinimizeToTrayItem);
+            menu.Items.Add(infoItem);
             menu.Items.Add(new Separator());
             menu.Items.Add(exitItem);
 
@@ -226,6 +231,39 @@ namespace Wrist_Remote_for_Windows
                 Hide();
         }
 
+        private void ShowBluetoothInfo()
+        {
+            // Окно уже открыто — выводим его вперёд.
+            if (_bluetoothInfoWindow != null)
+            {
+                if (_bluetoothInfoWindow.WindowState == WindowState.Minimized)
+                    _bluetoothInfoWindow.WindowState = WindowState.Normal;
+
+                _bluetoothInfoWindow.Activate();
+                return;
+            }
+
+            var window = new BluetoothInfoWindow(_server);
+            ApplyThemeTo(window);
+
+            // Главное окно на экране — открываемся поверх него,
+            // спрятано в трей — посреди экрана.
+            if (IsVisible && WindowState == WindowState.Normal)
+            {
+                window.Owner = this;
+                window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            }
+            else
+            {
+                window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            }
+
+            window.Closed += (_, _) => _bluetoothInfoWindow = null;
+
+            _bluetoothInfoWindow = window;
+            window.Show();
+        }
+
         private void ShowFromTray()
         {
             Show();
@@ -249,21 +287,14 @@ namespace Wrist_Remote_for_Windows
 
         private void ApplyTheme()
         {
-            var themeUri = new Uri(
-                _isDarkTheme
-                    ? "Themes/DarkTheme.xaml"
-                    : "Themes/LightTheme.xaml",
-                UriKind.Relative);
+            ApplyThemeTo(this);
 
-            Resources.MergedDictionaries.Clear();
-            Resources.MergedDictionaries.Add(
-                new ResourceDictionary { Source = themeUri });
+            // Меню трея и окно сведений не входят в дерево этого окна
+            // и не видят его ресурсы, поэтому тема подключается к ним отдельно.
+            ApplyThemeTo(_trayMenu);
 
-            // Меню трея не входит в дерево окна и не видит его ресурсы,
-            // поэтому тема подключается к нему отдельно.
-            _trayMenu.Resources.MergedDictionaries.Clear();
-            _trayMenu.Resources.MergedDictionaries.Add(
-                new ResourceDictionary { Source = themeUri });
+            if (_bluetoothInfoWindow != null)
+                ApplyThemeTo(_bluetoothInfoWindow);
 
             ThemeSunIcon.Visibility = _isDarkTheme
                 ? Visibility.Visible
@@ -276,6 +307,19 @@ namespace Wrist_Remote_for_Windows
             ThemeButton.ToolTip = _isDarkTheme
                 ? "Switch to light theme"
                 : "Switch to dark theme";
+        }
+
+        private void ApplyThemeTo(FrameworkElement element)
+        {
+            var themeUri = new Uri(
+                _isDarkTheme
+                    ? "Themes/DarkTheme.xaml"
+                    : "Themes/LightTheme.xaml",
+                UriKind.Relative);
+
+            element.Resources.MergedDictionaries.Clear();
+            element.Resources.MergedDictionaries.Add(
+                new ResourceDictionary { Source = themeUri });
         }
 
 
@@ -789,6 +833,10 @@ namespace Wrist_Remote_for_Windows
 
         protected override void OnClosed(EventArgs e)
         {
+            // Окно сведений без владельца само не закроется
+            // и не даст программе завершиться.
+            _bluetoothInfoWindow?.Close();
+
             _trayIcon.Dispose();
             _server.Dispose();
             base.OnClosed(e);

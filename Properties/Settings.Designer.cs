@@ -61,7 +61,7 @@ namespace Wrist_Remote_for_Windows.Properties {
 
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
         public bool MinimizeToTray {
             get {
                 return ((bool)(this["MinimizeToTray"]));
