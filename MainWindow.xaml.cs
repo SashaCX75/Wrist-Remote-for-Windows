@@ -76,6 +76,7 @@ namespace Wrist_Remote_for_Windows
 
             _server.BluetoothStateChanged += Server_BluetoothStateChanged;
             _server.AdvertisingStopped += Server_AdvertisingStopped;
+            _server.AdvertisingRetrying += Server_AdvertisingRetrying;
 
             StartUpdateChecks();
         }
@@ -560,6 +561,20 @@ namespace Wrist_Remote_for_Windows
 
                 StartButton.IsEnabled = false;
                 StopButton.IsEnabled = true;
+            });
+        }
+
+
+        private void Server_AdvertisingRetrying(
+            object? sender,
+            int attempt)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                StatusText.Text =
+                    $"Starting BLE server (attempt {attempt} of " +
+                    $"{BluetoothMouseServer.AdvertisingStartAttempts})...";
+                StatusText.Foreground = Brushes.Goldenrod;
             });
         }
 

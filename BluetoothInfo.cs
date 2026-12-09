@@ -70,6 +70,10 @@ public static class BluetoothInfo
         Add(report, "Server", server.IsRunning ? "running" : "stopped");
         Add(report, "Last advertising", FormatLastAdvertising(server));
 
+        // Все статусы по попыткам: видно, был ли хоть раз Started.
+        for (int i = 0; i < server.LastAdvertisingAttempts.Count; i++)
+            Add(report, $"  attempt {i + 1}", server.LastAdvertisingAttempts[i]);
+
         return report.ToString().TrimEnd();
     }
 
