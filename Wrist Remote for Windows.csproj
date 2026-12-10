@@ -7,7 +7,22 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!-- Версия программы. Повышать перед каждым релизом: тег релиза
+         на GitHub должен быть v<Version>, иначе проверка обновлений
+         будет считать сборку устаревшей. -->
+    <Version>1.1.1</Version>
+    <!-- Иконка exe-файла (Проводник, ярлыки, панель задач). Сделана из
+         logo.png в размерах 16–256 px; окно и трей берут logo.png. -->
+    <ApplicationIcon>logo.ico</ApplicationIcon>
+    <!-- WinForms нужен только для NotifyIcon (значок в трее). -->
+    <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Без этого имена WinForms (Application, MouseButtons...) конфликтуют с WPF и нашими. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <None Remove="logo.png" />

@@ -1,6 +1,7 @@
 ﻿using Wrist_Remote_for_Windows.Input;
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.Threading.Tasks;
 using Windows.Devices.Bluetooth;
 using Windows.Devices.Radios;
@@ -17,11 +18,44 @@ public sealed class BluetoothMouseServer : IDisposable
     private static readonly Guid CharacteristicUuid =
         Guid.Parse("f1c90f8a-af67-4a8e-b982-522b6a575722");
 
+    // Сколько ждём, пока Windows запустит рекламу, в одной попытке.
+    private static readonly TimeSpan AdvertisingStartTimeout =
+        TimeSpan.FromSeconds(5);
+
+    // Сколько раз пробуем запустить рекламу и пауза между попытками.
+    public const int AdvertisingStartAttempts = 3;
+
+    private static readonly TimeSpan AdvertisingRetryDelay =
+        TimeSpan.FromSeconds(1);
+
+    // Сколько даём Windows на восстановление рекламы после Aborted,
+    // прежде чем считать её потерянной.
+    private static readonly TimeSpan AdvertisingRecoveryDelay =
+        TimeSpan.FromSeconds(3);
+
     private GattServiceProvider? _serviceProvider;
     private GattLocalCharacteristic? _characteristic;
     private GattSession? _session;
 
+    // Растёт при каждом освобождении сервиса: по нему отложенная
+    // обработка статуса рекламы узнаёт, что сервис уже другой.
+    private int _serviceProviderGeneration;
+
     public bool IsRunning { get; private set; }
+
+    // Реклама идёт, но Windows не смогла включить в неё все данные,
+    // поэтому часы могут не найти компьютер.
+    public bool IsAdvertisementIncomplete { get; private set; }
+
+    // Чем закончился последний запуск рекламы или почему она прекратилась
+    // (для сведений об адаптере). null — реклама ещё не запускалась.
+    public GattServiceProviderAdvertisementStatus? LastAdvertisementStatus { get; private set; }
+    public BluetoothError LastAdvertisementError { get; private set; }
+
+    // Статусы рекламы по попыткам последнего запуска, например
+    // "Aborted 0.08s, Started 0.15s" (для сведений об адаптере).
+    public IReadOnlyList<string> LastAdvertisingAttempts { get; private set; } =
+        Array.Empty<string>();
 
     public bool IsClientConnected { get; private set; }
 
@@ -34,7 +68,16 @@ public sealed class BluetoothMouseServer : IDisposable
     public event EventHandler<InputCommand>? CommandReceived;
     public event EventHandler? BluetoothStateChanged;
 
+    // Реклама прекратилась не по команде Stop (например, адаптер
+    // сбросился после сна). К этому моменту сервер уже остановлен.
+    public event EventHandler<BluetoothError>? AdvertisingStopped;
+
+    // Предыдущая попытка запуска рекламы не удалась, начинается
+    // следующая (номер попытки, начиная с 2).
+    public event EventHandler<int>? AdvertisingRetrying;
+
     private Radio? _bluetoothRadio;
+    private string? _bluetoothRadioAdapterId;
 
 
     // ============================================================
@@ -52,14 +95,26 @@ public sealed class BluetoothMouseServer : IDisposable
 
         if (adapter is null) return BluetoothCheckResult.AdapterNotFound;
 
+        Debug.WriteLine(
+            $"Bluetooth adapter: {adapter.DeviceId}; " +
+            $"LE: {adapter.IsLowEnergySupported}; " +
+            $"peripheral: {adapter.IsPeripheralRoleSupported}; " +
+            $"advertisement offload: {adapter.IsAdvertisementOffloadSupported}; " +
+            $"extended advertising: {adapter.IsExtendedAdvertisingSupported}; " +
+            $"max advertisement data: {adapter.MaxAdvertisementDataLength}");
+
 
         // ------------------------------------------------------------
         // Bluetooth radio
         // ------------------------------------------------------------
 
-        if (_bluetoothRadio == null)
+        // Радио берём у того же адаптера: на ноутбуке со встроенным
+        // адаптером и USB-донглом первое найденное радио может
+        // оказаться чужим. Адаптер по умолчанию тоже может смениться.
+        if (_bluetoothRadio == null ||
+            _bluetoothRadioAdapterId != adapter.DeviceId)
         {
-            var radioFound = await InitializeBluetoothRadioAsync();
+            var radioFound = await InitializeBluetoothRadioAsync(adapter);
 
             if (!radioFound) return BluetoothCheckResult.AdapterNotFound;
         }
@@ -112,6 +167,92 @@ public sealed class BluetoothMouseServer : IDisposable
                     bluetoothResult));
         }
 
+        var advertisingParameters =
+            new GattServiceProviderAdvertisingParameters
+            {
+                IsDiscoverable = true,
+                IsConnectable = true
+            };
+
+        var attempts = new List<string>();
+        LastAdvertisingAttempts = attempts;
+
+        var status = GattServiceProviderAdvertisementStatus.Created;
+        var error = BluetoothError.Success;
+
+        // Бывает, что Windows прерывает рекламу (Aborted) и сама её не
+        // восстанавливает. Тогда пересоздаём сервис и пробуем снова.
+        for (int attempt = 1; attempt <= AdvertisingStartAttempts; attempt++)
+        {
+            if (attempt > 1)
+            {
+                ReleaseServiceProvider();
+
+                AdvertisingRetrying?.Invoke(this, attempt);
+
+                await Task.Delay(AdvertisingRetryDelay);
+            }
+
+            await CreateServiceProviderAsync();
+
+            var statuses = new List<string>();
+
+            (status, error) =
+                await StartAdvertisingAsync(advertisingParameters, statuses);
+
+            attempts.Add(string.Join(", ", statuses));
+
+            if (IsAdvertising(status))
+                break;
+        }
+
+        LastAdvertisementStatus = status;
+        LastAdvertisementError = error;
+
+        switch (status)
+        {
+            case GattServiceProviderAdvertisementStatus.Started:
+                break;
+
+            case GattServiceProviderAdvertisementStatus.StartedWithoutAllAdvertisementData:
+                IsAdvertisementIncomplete = true;
+                break;
+
+            case GattServiceProviderAdvertisementStatus.Created:
+                ReleaseServiceProvider();
+
+                throw new InvalidOperationException(
+                    "Bluetooth advertising did not start " +
+                    $"({AdvertisingStartAttempts} attempts)");
+
+            default:
+                ReleaseServiceProvider();
+
+                throw new InvalidOperationException(
+                    error == BluetoothError.Success
+                        ? $"Unable to start Bluetooth advertising: {status} " +
+                          $"({AdvertisingStartAttempts} attempts)"
+                        : $"Unable to start Bluetooth advertising: {status}, {error} " +
+                          $"({AdvertisingStartAttempts} attempts)");
+        }
+
+        // Дальше следим, не прекратится ли реклама без нашего Stop().
+        _serviceProvider!.AdvertisementStatusChanged +=
+            ServiceProvider_AdvertisementStatusChanged;
+
+        Debug.WriteLine(
+            $"BLE GATT server advertising started: {status}");
+
+        IsRunning = true;
+
+        Started?.Invoke(
+            this,
+            EventArgs.Empty);
+    }
+
+    // Создаёт GATT-сервис с характеристикой для команд часов.
+    private async Task CreateServiceProviderAsync()
+    {
         var serviceResult =
             await GattServiceProvider.CreateAsync(
                 ServiceUuid);
@@ -147,6 +288,8 @@ public sealed class BluetoothMouseServer : IDisposable
         if (characteristicResult.Error !=
             BluetoothError.Success)
         {
+            ReleaseServiceProvider();
+
             throw new InvalidOperationException(
                 $"Unable to create GATT characteristic: " +
                 $"{characteristicResult.Error}");
@@ -157,41 +300,165 @@ public sealed class BluetoothMouseServer : IDisposable
 
         _characteristic.WriteRequested +=
             Characteristic_WriteRequested;
-
-        var advertisingParameters =
-            new GattServiceProviderAdvertisingParameters
-            {
-                IsDiscoverable = true,
-                IsConnectable = true
-            };
-
-        _serviceProvider.StartAdvertising(advertisingParameters);
-
-        Debug.WriteLine("BLE GATT server advertising started");
-
-        IsRunning = true;
-
-        Started?.Invoke(
-            this,
-            EventArgs.Empty);
     }
 
-    private async Task<bool> InitializeBluetoothRadioAsync()
+    // StartAdvertising ничего не возвращает и не бросает исключений:
+    // результат приходит позже через AdvertisementStatusChanged.
+    // Ждём его, чтобы не сообщать «сервер запущен», когда Windows
+    // рекламу так и не начала. В statuses записываются все статусы
+    // со временем от начала (для сведений об адаптере).
+    private async Task<(GattServiceProviderAdvertisementStatus Status, BluetoothError Error)>
+        StartAdvertisingAsync(
+            GattServiceProviderAdvertisingParameters parameters,
+            List<string> statuses)
     {
-        var radios = await Radio.GetRadiosAsync();
+        var provider = _serviceProvider!;
 
-        foreach (var radio in radios)
+        var started = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var lastError = BluetoothError.Success;
+        var stopwatch = Stopwatch.StartNew();
+
+        void OnStatusChanged(
+            GattServiceProvider sender,
+            GattServiceProviderAdvertisementStatusChangedEventArgs args)
         {
-            if (radio.Kind != RadioKind.Bluetooth) continue;
+            Debug.WriteLine(
+                $"BLE advertisement status: {args.Status} ({args.Error})");
 
-            _bluetoothRadio = radio;
+            // Время с точкой при любых настройках Windows: отчёт пересылают.
+            var seconds = stopwatch.Elapsed.TotalSeconds.ToString(
+                "0.00",
+                CultureInfo.InvariantCulture);
 
-            _bluetoothRadio.StateChanged += BluetoothRadio_StateChanged;
+            // Событие приходит из другого потока.
+            lock (statuses)
+            {
+                statuses.Add(
+                    args.Error == BluetoothError.Success
+                        ? $"{args.Status} {seconds}s"
+                        : $"{args.Status} ({args.Error}) {seconds}s");
+            }
 
-            return true;
+            if (args.Error != BluetoothError.Success)
+                lastError = args.Error;
+
+            if (IsAdvertising(args.Status))
+                started.TrySetResult();
         }
 
-        return false;
+        provider.AdvertisementStatusChanged += OnStatusChanged;
+
+        try
+        {
+            provider.StartAdvertising(parameters);
+
+            // Ждём именно запуска, а не первого статуса: Windows может
+            // сначала сообщить Aborted, а через доли секунды Started.
+            await Task.WhenAny(
+                started.Task,
+                Task.Delay(AdvertisingStartTimeout));
+
+            if (!started.Task.IsCompleted)
+            {
+                lock (statuses)
+                {
+                    statuses.Add(
+                        $"no Started in {AdvertisingStartTimeout.TotalSeconds:0}s");
+                }
+            }
+
+            return (provider.AdvertisementStatus, lastError);
+        }
+        finally
+        {
+            provider.AdvertisementStatusChanged -= OnStatusChanged;
+        }
+    }
+
+    private static bool IsAdvertising(
+        GattServiceProviderAdvertisementStatus status)
+    {
+        return status == GattServiceProviderAdvertisementStatus.Started ||
+               status == GattServiceProviderAdvertisementStatus.StartedWithoutAllAdvertisementData;
+    }
+
+    private async void ServiceProvider_AdvertisementStatusChanged(
+        GattServiceProvider sender,
+        GattServiceProviderAdvertisementStatusChangedEventArgs args)
+    {
+        try
+        {
+            Debug.WriteLine(
+                $"BLE advertisement status changed: {args.Status} ({args.Error})");
+
+            // Наш Stop() отписывается до StopAdvertising, так что сюда
+            // попадает только остановка, которую сделала сама Windows.
+            if (args.Status != GattServiceProviderAdvertisementStatus.Aborted &&
+                args.Status != GattServiceProviderAdvertisementStatus.Stopped)
+            {
+                return;
+            }
+
+            int generation = _serviceProviderGeneration;
+
+            // Windows может сообщить Aborted и тут же снова запустить
+            // рекламу (так бывает при старте), поэтому даём ей время.
+            await Task.Delay(AdvertisingRecoveryDelay);
+
+            // За это время сервер могли остановить или перезапустить.
+            if (!IsRunning ||
+                generation != _serviceProviderGeneration ||
+                _serviceProvider is null ||
+                IsAdvertising(_serviceProvider.AdvertisementStatus))
+            {
+                return;
+            }
+
+            LastAdvertisementStatus = args.Status;
+            LastAdvertisementError = args.Error;
+
+            Stop();
+
+            AdvertisingStopped?.Invoke(
+                this,
+                args.Error);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Advertisement status handling failed: {ex}");
+        }
+    }
+
+    private async Task<bool> InitializeBluetoothRadioAsync(
+        BluetoothAdapter adapter)
+    {
+        ReleaseBluetoothRadio();
+
+        var radio = await adapter.GetRadioAsync();
+
+        if (radio is null) return false;
+
+        _bluetoothRadio = radio;
+        _bluetoothRadioAdapterId = adapter.DeviceId;
+
+        _bluetoothRadio.StateChanged += BluetoothRadio_StateChanged;
+
+        return true;
+    }
+
+    private void ReleaseBluetoothRadio()
+    {
+        if (_bluetoothRadio != null)
+        {
+            _bluetoothRadio.StateChanged -=
+                BluetoothRadio_StateChanged;
+
+            _bluetoothRadio = null;
+        }
+
+        _bluetoothRadioAdapterId = null;
     }
 
     private void BluetoothRadio_StateChanged(
@@ -201,6 +468,12 @@ public sealed class BluetoothMouseServer : IDisposable
         Debug.WriteLine(
             $"Bluetooth radio state changed: " +
             $"{sender.State}");
+
+        // Без радио реклама точно прекратилась, даже если Windows
+        // не сообщила об этом через AdvertisementStatusChanged.
+        // Останавливаем сервер, чтобы потом его можно было запустить снова.
+        if (sender.State != RadioState.On)
+            Stop();
 
         BluetoothStateChanged?.Invoke(
             this,
@@ -636,13 +909,8 @@ public sealed class BluetoothMouseServer : IDisposable
         Debug.WriteLine(
             "Stopping BLE GATT server");
 
-        if (_bluetoothRadio != null)
-        {
-            _bluetoothRadio.StateChanged -=
-                BluetoothRadio_StateChanged;
-
-            _bluetoothRadio = null;
-        }
+        // Подписку на радио не трогаем: она нужна и остановленному
+        // серверу, чтобы окно узнавало о включении и выключении Bluetooth.
 
         // --------------------------------------------------------
         // GATT session
@@ -660,6 +928,20 @@ public sealed class BluetoothMouseServer : IDisposable
 
         SetClientDisconnected();
 
+        ReleaseServiceProvider();
+
+        IsRunning = false;
+        IsAdvertisementIncomplete = false;
+
+        Stopped?.Invoke(
+            this,
+            EventArgs.Empty);
+    }
+
+
+    // Останавливает рекламу и освобождает сервис и характеристику.
+    private void ReleaseServiceProvider()
+    {
         // --------------------------------------------------------
         // Characteristic
         // --------------------------------------------------------
@@ -668,22 +950,35 @@ public sealed class BluetoothMouseServer : IDisposable
         {
             _characteristic.WriteRequested -=
                 Characteristic_WriteRequested;
+
+            _characteristic = null;
         }
 
         // --------------------------------------------------------
         // Advertising
         // --------------------------------------------------------
 
-        _serviceProvider?.StopAdvertising();
+        if (_serviceProvider != null)
+        {
+            // Отписываемся до StopAdvertising, чтобы своя остановка
+            // не выглядела как остановка со стороны Windows.
+            _serviceProvider.AdvertisementStatusChanged -=
+                ServiceProvider_AdvertisementStatusChanged;
 
-        _characteristic = null;
-        _serviceProvider = null;
+            try
+            {
+                _serviceProvider.StopAdvertising();
+            }
+            catch (Exception ex)
+            {
+                // Сюда попадаем и после сбоя запуска или пропажи адаптера:
+                // исходную ошибку важнее не потерять.
+                Debug.WriteLine($"StopAdvertising failed: {ex.Message}");
+            }
 
-        IsRunning = false;
-
-        Stopped?.Invoke(
-            this,
-            EventArgs.Empty);
+            _serviceProvider = null;
+            _serviceProviderGeneration++;
+        }
     }
 
 
@@ -694,5 +989,6 @@ public sealed class BluetoothMouseServer : IDisposable
     public void Dispose()
     {
         Stop();
+        ReleaseBluetoothRadio();
     }
 }
