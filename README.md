@@ -56,7 +56,7 @@ While the app is running, its icon stays in the system tray; hovering over it sh
 
 The app remembers its window position, theme (dark or light) and where to minimize.
 
-Shortly after it starts, and then once a day, the app checks [GitHub releases](https://github.com/SashaCX75/Wrist-Remote-for-Windows/releases) for a newer version. If there is one, a small window offers to download it, the tray icon tooltip mentions it, and the tray menu shows **Download vX.Y.Z...**, which opens the release page. You can also check manually with **Check for Updates**: the result is shown in the same window. The app only asks GitHub for the latest release and sends nothing about you or your PC; GitHub sees your IP address, as with any website.
+Shortly after it starts, and then once a day, the app checks [GitHub releases](https://github.com/SashaCX75/Wrist-Remote-for-Windows/releases) for a newer version. If there is one, a small window offers to download it, the tray icon tooltip mentions it, and the tray menu shows **Download vX.Y.Z...**, which opens the release page. You can also check manually with **Check for Updates**: the result is shown in the same window. To update, close the app and unzip the new version into the same folder, replacing the old files: the theme, window position and **Minimize to Tray** carry over. The app only asks GitHub for the latest release and sends nothing about you or your PC; GitHub sees your IP address, as with any website.
 
 ### Limitations
 
@@ -132,7 +132,7 @@ dotnet run --project "Wrist Remote for Windows.csproj"
 
 Программа запоминает положение окна, тему оформления (тёмная или светлая) и то, куда сворачиваться.
 
-Вскоре после запуска, а дальше раз в сутки программа проверяет, нет ли новой версии в [релизах на GitHub](https://github.com/SashaCX75/Wrist-Remote-for-Windows/releases). Если есть, открывается небольшое окно с предложением скачать её, об этом пишется в подсказке значка, а в меню значка в трее появляется пункт **Download vX.Y.Z...**, который открывает страницу релиза. Проверить вручную можно пунктом **Check for Updates**: результат покажется в том же окне. Программа только запрашивает у GitHub последний релиз и ничего не отправляет о вас или компьютере; GitHub, как и любой сайт, видит ваш IP-адрес.
+Вскоре после запуска, а дальше раз в сутки программа проверяет, нет ли новой версии в [релизах на GitHub](https://github.com/SashaCX75/Wrist-Remote-for-Windows/releases). Если есть, открывается небольшое окно с предложением скачать её, об этом пишется в подсказке значка, а в меню значка в трее появляется пункт **Download vX.Y.Z...**, который открывает страницу релиза. Проверить вручную можно пунктом **Check for Updates**: результат покажется в том же окне. Чтобы обновиться, закройте программу и распакуйте новую версию в ту же папку с заменой файлов: тема, положение окна и **Minimize to Tray** сохранятся. Программа только запрашивает у GitHub последний релиз и ничего не отправляет о вас или компьютере; GitHub, как и любой сайт, видит ваш IP-адрес.
 
 ### Ограничения
 
