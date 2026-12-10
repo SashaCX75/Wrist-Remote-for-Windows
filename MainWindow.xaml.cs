@@ -331,6 +331,7 @@ namespace Wrist_Remote_for_Windows
             {
                 if (command.X != 0 || command.Y != 0)
                 {
+                    Debug.WriteLine($"Mouse move: {command.X}, {command.Y}");
                     WindowsMouse.Move(
                         command.X,
                         command.Y);
@@ -343,6 +344,7 @@ namespace Wrist_Remote_for_Windows
             {
                 if (command.Wheel != 0)
                 {
+                    Debug.WriteLine($"Mouse wheel: {command.Wheel}");
                     WindowsMouse.Wheel(
                         command.Wheel * 120);
                 }
