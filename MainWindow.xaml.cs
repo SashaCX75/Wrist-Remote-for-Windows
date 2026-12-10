@@ -1,26 +1,68 @@
 ﻿using Wrist_Remote_for_Windows.Bluetooth;
 using Wrist_Remote_for_Windows.Input;
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Threading.Tasks;
+using System.Windows.Threading;
+using Windows.Devices.Bluetooth;
 
 namespace Wrist_Remote_for_Windows
 {
     public partial class MainWindow : Window
     {
         private readonly BluetoothMouseServer _server;
+        private readonly ContextMenu _trayMenu;
+        private readonly TrayIcon _trayIcon;
         private MouseButtons _previousMouseButtons;
         private bool _isDarkTheme = true;
+        private bool _minimizeToTray;
+        private BluetoothInfoWindow? _bluetoothInfoWindow;
+        private UpdateWindow? _updateWindow;
+
+        // Проверка обновлений: первая вскоре после запуска, дальше раз в сутки.
+        private static readonly TimeSpan FirstUpdateCheckDelay = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan UpdateCheckInterval = TimeSpan.FromHours(24);
+
+        private readonly DispatcherTimer _updateTimer = new();
+        private UpdateCheckResult? _availableUpdate;
+
+        // Пункты меню трея, которые меняются по ходу работы.
+        private readonly MenuItem _trayStartItem = new() { Header = "Start Bluetooth Server" };
+        private readonly MenuItem _trayStopItem = new() { Header = "Stop Bluetooth Server" };
+        private readonly MenuItem _trayMinimizeToTrayItem = new() { Header = "Minimize to Tray", IsCheckable = true };
+        private readonly MenuItem _trayUpdateItem = new() { Header = "Check for Updates" };
 
         public MainWindow()
         {
             InitializeComponent();
 
+            _minimizeToTray = Properties.Settings.Default.MinimizeToTray;
+
+            VersionText.Text = $"v{UpdateChecker.CurrentVersion.ToString(3)}";
+
+            // Меню нужно до ApplyTheme(): тема применяется и к нему.
+            _trayMenu = CreateTrayMenu();
+
             _isDarkTheme = Properties.Settings.Default.IsDarkTheme;
             ApplyTheme();
+
+            _trayIcon = new TrayIcon(
+                "Wrist Remote",
+                new Uri("pack://application:,,,/logo.png"),
+                _trayMenu);
+
+            _trayIcon.Click += (_, _) => ShowFromTray();
+
+            // Подсказка значка в трее повторяет статус из окна.
+            DependencyPropertyDescriptor
+                .FromProperty(TextBlock.TextProperty, typeof(TextBlock))
+                .AddValueChanged(StatusText, (_, _) => UpdateTrayText());
+
+            UpdateTrayText();
 
             _server = new BluetoothMouseServer();
 
@@ -33,6 +75,10 @@ namespace Wrist_Remote_for_Windows
             _server.CommandReceived += Server_CommandReceived;
 
             _server.BluetoothStateChanged += Server_BluetoothStateChanged;
+            _server.AdvertisingStopped += Server_AdvertisingStopped;
+            _server.AdvertisingRetrying += Server_AdvertisingRetrying;
+
+            StartUpdateChecks();
         }
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
@@ -96,18 +142,274 @@ namespace Wrist_Remote_for_Windows
 
         private void SaveWindowPosition()
         {
-            // Не сохраняем свёрнутое или развёрнутое окно.
+            double left = Left;
+            double top = Top;
+
+            // У свёрнутого окна (в том числе спрятанного в трей) обычное
+            // положение хранится в RestoreBounds.
             if (WindowState != WindowState.Normal)
-                return;
+            {
+                var bounds = RestoreBounds;
+
+                if (bounds.IsEmpty)
+                    return;
+
+                left = bounds.Left;
+                top = bounds.Top;
+            }
 
             var settings = Properties.Settings.Default;
 
-            settings.WindowLeft = Left;
-            settings.WindowTop = Top;
+            settings.WindowLeft = left;
+            settings.WindowTop = top;
             //settings.WindowWidth = Width;
             //settings.WindowHeight = Height;
 
             settings.Save();
+        }
+
+        private ContextMenu CreateTrayMenu()
+        {
+            var showItem = new MenuItem
+            {
+                Header = "Show Window",
+                FontWeight = FontWeights.SemiBold
+            };
+            showItem.Click += (_, _) => ShowFromTray();
+
+            _trayStartItem.Click += StartButton_Click;
+            _trayStopItem.Click += StopButton_Click;
+
+            _trayMinimizeToTrayItem.IsChecked = _minimizeToTray;
+            _trayMinimizeToTrayItem.Click += TrayMinimizeToTrayItem_Click;
+
+            var infoItem = new MenuItem { Header = "Bluetooth Info..." };
+            infoItem.Click += (_, _) => ShowBluetoothInfo();
+
+            _trayUpdateItem.Click += TrayUpdateItem_Click;
+
+            var exitItem = new MenuItem { Header = "Exit" };
+            exitItem.Click += (_, _) => Close();
+
+            var menu = new ContextMenu
+            {
+                Style = (Style)FindResource("TrayMenuStyle")
+            };
+
+            menu.Items.Add(showItem);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(_trayStartItem);
+            menu.Items.Add(_trayStopItem);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(_trayMinimizeToTrayItem);
+            menu.Items.Add(infoItem);
+            menu.Items.Add(_trayUpdateItem);
+            menu.Items.Add(new Separator());
+            menu.Items.Add(exitItem);
+
+            // Start и Stop доступны так же, как одноимённые кнопки в окне.
+            menu.Opened += (_, _) =>
+            {
+                _trayStartItem.IsEnabled = StartButton.IsEnabled;
+                _trayStopItem.IsEnabled = StopButton.IsEnabled;
+            };
+
+            return menu;
+        }
+
+        private void UpdateTrayText()
+        {
+            var text = "Wrist Remote";
+
+            if (_availableUpdate?.LatestVersion is { } version)
+                text += $"\nUpdate available: v{version.ToString(3)}";
+
+            _trayIcon.Text = $"{text}\n{StatusText.Text}";
+        }
+
+        private void TrayMinimizeToTrayItem_Click(object sender, RoutedEventArgs e)
+        {
+            // Галочка у IsCheckable-пункта уже переключилась сама.
+            _minimizeToTray = _trayMinimizeToTrayItem.IsChecked;
+
+            Properties.Settings.Default.MinimizeToTray = _minimizeToTray;
+            Properties.Settings.Default.Save();
+
+            // Уже свёрнутое окно сразу переносим туда, куда теперь нужно.
+            if (WindowState == WindowState.Minimized)
+            {
+                if (_minimizeToTray)
+                    Hide();
+                else
+                    Show();
+            }
+        }
+
+        protected override void OnStateChanged(EventArgs e)
+        {
+            base.OnStateChanged(e);
+
+            // Скрытое окно пропадает из панели задач, остаётся только значок в трее.
+            if (WindowState == WindowState.Minimized && _minimizeToTray)
+                Hide();
+        }
+
+        private void StartUpdateChecks()
+        {
+            _updateTimer.Interval = FirstUpdateCheckDelay;
+
+            _updateTimer.Tick += async (_, _) =>
+            {
+                _updateTimer.Interval = UpdateCheckInterval;
+                await CheckForUpdatesAutomaticallyAsync();
+            };
+
+            _updateTimer.Start();
+        }
+
+        // Проверяет обновления и запоминает найденную версию: пункт меню
+        // и подсказка значка показывают её до конца работы программы.
+        private async Task<UpdateCheckResult> CheckForUpdatesAsync()
+        {
+            var result = await UpdateChecker.CheckAsync();
+
+            if (result.Status == UpdateCheckStatus.UpdateAvailable)
+            {
+                _availableUpdate = result;
+
+                _trayUpdateItem.Header = $"Download v{result.LatestVersion!.ToString(3)}...";
+                _trayUpdateItem.FontWeight = FontWeights.SemiBold;
+
+                UpdateTrayText();
+            }
+
+            return result;
+        }
+
+        // Автоматическая проверка молчит, если обновления нет или GitHub
+        // недоступен. О новой версии сообщает тем же окном, что и ручная,
+        // причём об одной и той же версии — один раз за запуск.
+        // Окно не забирает фокус, чтобы не мешать тому, что пользователь
+        // сейчас печатает.
+        private async Task CheckForUpdatesAutomaticallyAsync()
+        {
+            var knownVersion = _availableUpdate?.LatestVersion;
+
+            var result = await CheckForUpdatesAsync();
+
+            if (result.Status != UpdateCheckStatus.UpdateAvailable ||
+                result.LatestVersion == knownVersion)
+            {
+                return;
+            }
+
+            var window = _updateWindow ?? OpenUpdateWindow(activate: false);
+            window.ShowResult(result);
+        }
+
+        private async void TrayUpdateItem_Click(object sender, RoutedEventArgs e)
+        {
+            // Обновление уже найдено — пункт ведёт на страницу загрузки.
+            if (_availableUpdate?.ReleaseUrl is { } url)
+            {
+                UpdateChecker.OpenReleasePage(url);
+                return;
+            }
+
+            // Окно уже открыто: проверка идёт или результат на экране.
+            if (_updateWindow != null)
+            {
+                ActivateChildWindow(_updateWindow);
+                return;
+            }
+
+            var window = OpenUpdateWindow(activate: true);
+
+            var result = await CheckForUpdatesAsync();
+
+            // Окно могли закрыть, пока шла проверка.
+            if (_updateWindow == window)
+                window.ShowResult(result);
+        }
+
+        // Результат проверки показываем в окне программы, а не уведомлением
+        // Windows: уведомления могут быть выключены или скрыты режимом
+        // «Не беспокоить».
+        private UpdateWindow OpenUpdateWindow(bool activate)
+        {
+            var window = new UpdateWindow();
+            window.Closed += (_, _) => _updateWindow = null;
+
+            _updateWindow = window;
+            ShowChildWindow(window, activate);
+
+            return window;
+        }
+
+        private void ShowBluetoothInfo()
+        {
+            if (_bluetoothInfoWindow != null)
+            {
+                ActivateChildWindow(_bluetoothInfoWindow);
+                return;
+            }
+
+            var window = new BluetoothInfoWindow(_server);
+            window.Closed += (_, _) => _bluetoothInfoWindow = null;
+
+            _bluetoothInfoWindow = window;
+            ShowChildWindow(window);
+        }
+
+        // Показывает дочернее окно в текущей теме: поверх главного окна,
+        // если оно на экране, а если спрятано в трей — посреди экрана.
+        // activate = false — для окон, которые программа открывает сама:
+        // они не забирают фокус, но всё равно появляются поверх других окон.
+        private void ShowChildWindow(ChildWindow window, bool activate = true)
+        {
+            ApplyThemeTo(window);
+
+            if (IsVisible && WindowState == WindowState.Normal)
+            {
+                window.Owner = this;
+                window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            }
+            else
+            {
+                window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            }
+
+            window.ShowActivated = activate;
+
+            if (!activate)
+            {
+                // Неактивное окно Windows ставит под активное окно другой
+                // программы. Ненадолго делаем его «поверх всех»: после снятия
+                // флага оно остаётся над обычными окнами, а фокус не забирает.
+                window.Topmost = true;
+                window.ContentRendered += (_, _) => window.Topmost = false;
+            }
+
+            window.Show();
+        }
+
+        // Уже открытое дочернее окно выводим вперёд.
+        private static void ActivateChildWindow(Window window)
+        {
+            if (window.WindowState == WindowState.Minimized)
+                window.WindowState = WindowState.Normal;
+
+            window.Activate();
+        }
+
+        private void ShowFromTray()
+        {
+            Show();
+
+            if (WindowState == WindowState.Minimized)
+                WindowState = WindowState.Normal;
+
+            Activate();
         }
 
         private void ThemeButton_Click(object sender, RoutedEventArgs e)
@@ -123,19 +425,17 @@ namespace Wrist_Remote_for_Windows
 
         private void ApplyTheme()
         {
-            var themeUri = new Uri(
-                _isDarkTheme
-                    ? "Themes/DarkTheme.xaml"
-                    : "Themes/LightTheme.xaml",
-                UriKind.Relative);
+            ApplyThemeTo(this);
 
-            var theme = new ResourceDictionary
+            // Меню трея и дочерние окна не входят в дерево этого окна
+            // и не видят его ресурсы, поэтому тема подключается к ним отдельно.
+            ApplyThemeTo(_trayMenu);
+
+            foreach (Window window in Application.Current.Windows)
             {
-                Source = themeUri
-            };
-
-            Resources.MergedDictionaries.Clear();
-            Resources.MergedDictionaries.Add(theme);
+                if (window != this)
+                    ApplyThemeTo(window);
+            }
 
             ThemeSunIcon.Visibility = _isDarkTheme
                 ? Visibility.Visible
@@ -148,6 +448,19 @@ namespace Wrist_Remote_for_Windows
             ThemeButton.ToolTip = _isDarkTheme
                 ? "Switch to light theme"
                 : "Switch to dark theme";
+        }
+
+        private void ApplyThemeTo(FrameworkElement element)
+        {
+            var themeUri = new Uri(
+                _isDarkTheme
+                    ? "Themes/DarkTheme.xaml"
+                    : "Themes/LightTheme.xaml",
+                UriKind.Relative);
+
+            element.Resources.MergedDictionaries.Clear();
+            element.Resources.MergedDictionaries.Add(
+                new ResourceDictionary { Source = themeUri });
         }
 
 
@@ -205,12 +518,17 @@ namespace Wrist_Remote_for_Windows
                 StatusText.Text = "Starting BLE server...";
                 StatusText.Foreground = Brushes.Goldenrod;
 
+                // Запуск ждёт ответа Windows о рекламе (до нескольких секунд):
+                // не даём запустить сервер второй раз за это время.
+                StartButton.IsEnabled = false;
+
                 await _server.StartAsync();
             }
             catch (Exception ex)
             {
                 StatusText.Text = $"Error: {ex.Message}";
                 StatusText.Foreground = Brushes.Red;
+                StartButton.IsEnabled = true;
             }
         }
 
@@ -230,10 +548,49 @@ namespace Wrist_Remote_for_Windows
         {
             Dispatcher.Invoke(() =>
             {
-                StatusText.Text = "BLE server running";
-                StatusText.Foreground = Brushes.LimeGreen;
+                if (_server.IsAdvertisementIncomplete)
+                {
+                    StatusText.Text = "BLE server running, but advertising is incomplete";
+                    StatusText.Foreground = Brushes.Goldenrod;
+                }
+                else
+                {
+                    StatusText.Text = "BLE server running";
+                    StatusText.Foreground = Brushes.LimeGreen;
+                }
+
                 StartButton.IsEnabled = false;
                 StopButton.IsEnabled = true;
+            });
+        }
+
+
+        private void Server_AdvertisingRetrying(
+            object? sender,
+            int attempt)
+        {
+            Dispatcher.Invoke(() =>
+            {
+                StatusText.Text =
+                    $"Starting BLE server (attempt {attempt} of " +
+                    $"{BluetoothMouseServer.AdvertisingStartAttempts})...";
+                StatusText.Foreground = Brushes.Goldenrod;
+            });
+        }
+
+
+        private void Server_AdvertisingStopped(
+            object? sender,
+            BluetoothError error)
+        {
+            // Сервер уже остановлен (Server_Stopped отработал),
+            // уточняем причину в статусе.
+            Dispatcher.Invoke(() =>
+            {
+                StatusText.Text = error == BluetoothError.Success
+                    ? "Windows stopped BLE advertising"
+                    : $"Windows stopped BLE advertising: {error}";
+                StatusText.Foreground = Brushes.Red;
             });
         }
 
@@ -301,11 +658,16 @@ namespace Wrist_Remote_for_Windows
                         StatusText.Text = BluetoothCheckResultHelper.GetMessage(result);
                         StatusText.Foreground = Brushes.Red;
 
+                        // Без радио сервер к этому моменту уже остановлен.
                         StartButton.IsEnabled = false;
-                        StopButton.IsEnabled = true;
+                        StopButton.IsEnabled = _server.IsRunning;
 
                         return;
                     }
+
+                    // Сервер работает — статус и кнопки уже верные.
+                    if (_server.IsRunning)
+                        return;
 
                     StatusText.Text = "Bluetooth ready";
                     StatusText.Foreground = Brushes.Goldenrod;
@@ -617,9 +979,26 @@ namespace Wrist_Remote_for_Windows
             }
         }
 
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            // Сохраняем до закрытия: после него RestoreBounds уже пустые.
+            SaveWindowPosition();
+            base.OnClosing(e);
+        }
+
         protected override void OnClosed(EventArgs e)
         {
-            SaveWindowPosition();
+            _updateTimer.Stop();
+
+            // Дочерние окна без владельца сами не закроются
+            // и не дадут программе завершиться.
+            foreach (var window in Application.Current.Windows.OfType<Window>().ToList())
+            {
+                if (window != this)
+                    window.Close();
+            }
+
+            _trayIcon.Dispose();
             _server.Dispose();
             base.OnClosed(e);
         }
